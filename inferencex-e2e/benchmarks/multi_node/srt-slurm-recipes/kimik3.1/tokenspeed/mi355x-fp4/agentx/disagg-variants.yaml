@@ -265,9 +265,10 @@ override_2p3d_c264:
         # A Mooncake process that sees a GPU probes every buffer through HIP.
         HIP_VISIBLE_DEVICES: '-1'
         CUDA_VISIBLE_DEVICES: '-1'
-        # The Ionic HCAs map a segment this large only in 2 MiB pages.
+        # The Ionic HCAs map a segment this large only in 2 MiB pages, and register host
+        # memory only in MRs of up to 1 GiB.
         GLIBC_TUNABLES: glibc.malloc.hugetlb=1
-        MC_MAX_MR_SIZE: '68719476736'
+        MC_MAX_MR_SIZE: '1073741824'
         MC_GID_INDEX: '@fabric.rdma-gid-index'
       readiness:
         port: 8800

@@ -260,7 +260,7 @@ override_2p3d_c264:
       env:
         MOONCAKE_PROTOCOL: rdma
         # Registered on every NIC, so each prefill rank reaches it on its own rail.
-        MOONCAKE_DEVICE: rdma0,rdma1,rdma2,rdma3,rdma4,rdma5,rdma6,rdma7
+        MOONCAKE_DEVICE: '@fabric.rdma-devices'
         MOONCAKE_GLOBAL_SEGMENT_SIZE: 1600gb
         # A Mooncake process that sees a GPU probes every buffer through HIP.
         HIP_VISIBLE_DEVICES: '-1'
@@ -293,6 +293,8 @@ override_2p3d_c264:
         kvstore-storage-backend: mooncake
         # The master, metadata server and local hostname come from the environment; the
         # workers hold no segment of their own. Rank i registers its Host L2 on NIC i.
+        # The JSON cannot take a @fabric placeholder, so these names must match the
+        # cluster's NICs, listed in GPU order.
         kvstore-storage-backend-extra-config: '{"protocol": "rdma", "global_segment_size": 0, "device_names": ["rdma0", "rdma1", "rdma2", "rdma3", "rdma4", "rdma5", "rdma6", "rdma7"]}'
     decode:
       nodes: 3

@@ -15,6 +15,11 @@ fi
     "$TOKENSPEED_KERNEL_AMD_WHEEL_URL" "$TOKENSPEED_ENGINE_WHEEL_URL" \
     "tokenspeed-scheduler==$TOKENSPEED_SCHEDULER_VERSION" \
     "tokenspeed-smg==$ROUTER_VERSION"
+# A recipe with a Mooncake Store L3 pins TokenSpeed's ROCm Mooncake wheel, which ships the
+# store client the engine loads.
+if [[ -n "${TOKENSPEED_MOONCAKE_WHEEL_URL:-}" ]]; then
+    "${pip_install[@]}" --no-deps "$TOKENSPEED_MOONCAKE_WHEEL_URL"
+fi
 python3 -c 'import torch, sys; sys.exit(0 if torch.version.hip else "torch is not a ROCm build")'
 python3 -m pip check
 

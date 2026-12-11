@@ -235,13 +235,65 @@ override_1p2d_c64:
     env: *one_prefill_node_env
 
 override_2p3d_c264:
+  # A Mooncake Store pools the decode nodes' DRAM as L3 under the prefill nodes' Host L2, so
+  # both prefill nodes reuse what either one evicted. srtctl starts the master and sets
+  # MOONCAKE_MASTER, MOONCAKE_TE_META_DATA_SERVER and MOONCAKE_LOCAL_HOSTNAME on the workers.
+  services:
+    - name: mooncake-master
+      type: mooncake-master
+      # Services skip setup_script; the master comes from TokenSpeed's ROCm Mooncake wheel.
+      preamble: >-
+        python3 -m pip install --break-system-packages --no-deps
+        https://github.com/lightseekorg/whl/releases/download/tokenspeed-mooncake-v0.3.13.post20261119-rocm7.2/tokenspeed_mooncake-0.3.13.post20261119%2Brocm7.2-cp312-cp312-manylinux_2_28_x86_64.whl#sha256=44bb8630d87d0aa764d607a2a10bb0ff4af5510c70f4ffaf9f693269861b6c8a
+      args:
+        # Evict before the segments fill: a TokenSpeed rank stops when a write finds no space.
+        - --eviction_high_watermark_ratio=0.9
+    - name: mooncake-store
+      type: mooncake-store
+      placement:
+        node: decode
+      preamble: >-
+        ulimit -l unlimited &&
+        python3 -m pip install --break-system-packages --no-deps
+        https://github.com/lightseekorg/whl/releases/download/tokenspeed-mooncake-v0.3.13.post20261119-rocm7.2/tokenspeed_mooncake-0.3.13.post20261119%2Brocm7.2-cp312-cp312-manylinux_2_28_x86_64.whl#sha256=44bb8630d87d0aa764d607a2a10bb0ff4af5510c70f4ffaf9f693269861b6c8a
+      args: [--port, '8800']
+      env:
+        MOONCAKE_PROTOCOL: rdma
+        # Registered on every NIC, so each prefill rank reaches it on its own rail.
+        MOONCAKE_DEVICE: rdma0,rdma1,rdma2,rdma3,rdma4,rdma5,rdma6,rdma7
+        MOONCAKE_GLOBAL_SEGMENT_SIZE: 1600gb
+        # A Mooncake process that sees a GPU probes every buffer through HIP.
+        HIP_VISIBLE_DEVICES: '-1'
+        CUDA_VISIBLE_DEVICES: '-1'
+        # The Ionic HCAs map a segment this large only in 2 MiB pages.
+        GLIBC_TUNABLES: glibc.malloc.hugetlb=1
+        MC_MAX_MR_SIZE: '68719476736'
+        MC_GID_INDEX: '@fabric.rdma-gid-index'
+      readiness:
+        port: 8800
+        timeout_seconds: 1800
+  environment:
+    # The workers load the L3 client from the same wheel (tokenspeed-nightly-rocm.sh).
+    TOKENSPEED_MOONCAKE_WHEEL_URL: https://github.com/lightseekorg/whl/releases/download/tokenspeed-mooncake-v0.3.13.post20261119-rocm7.2/tokenspeed_mooncake-0.3.13.post20261119%2Brocm7.2-cp312-cp312-manylinux_2_28_x86_64.whl#sha256=44bb8630d87d0aa764d607a2a10bb0ff4af5510c70f4ffaf9f693269861b6c8a
   roles:
     prefill:
       nodes: 2
-      args: &four_drafts
-        # From decode batch 24 up, four drafts run 10 to 18% faster per user than seven.
-        speculative-num-steps: 4
-        speculative-num-draft-tokens: 5
+      env:
+        <<: *worker_env
+        # Each rank's Host L2 joins the pool on its own GPU's NIC (device_names below), and
+        # reaches a store segment through the NIC of the same name on this rail-isolated fabric.
+        MC_ENABLE_DEST_DEVICE_AFFINITY: '1'
+        MC_ENABLE_PARALLEL_REG_MR: '0'
+        GLIBC_TUNABLES: glibc.malloc.hugetlb=1
+      args:
+        <<: &four_drafts
+          # From decode batch 24 up, four drafts run 10 to 18% faster per user than seven.
+          speculative-num-steps: 4
+          speculative-num-draft-tokens: 5
+        kvstore-storage-backend: mooncake
+        # The master, metadata server and local hostname come from the environment; the
+        # workers hold no segment of their own. Rank i registers its Host L2 on NIC i.
+        kvstore-storage-backend-extra-config: '{"protocol": "rdma", "global_segment_size": 0, "device_names": ["rdma0", "rdma1", "rdma2", "rdma3", "rdma4", "rdma5", "rdma6", "rdma7"]}'
     decode:
       nodes: 3
       args:

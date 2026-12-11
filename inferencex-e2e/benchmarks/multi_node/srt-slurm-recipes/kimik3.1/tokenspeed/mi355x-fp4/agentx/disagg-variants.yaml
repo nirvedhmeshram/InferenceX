@@ -261,7 +261,9 @@ override_2p3d_c264:
         MOONCAKE_PROTOCOL: rdma
         # Registered on every NIC, so each prefill rank reaches it on its own rail.
         MOONCAKE_DEVICE: '@fabric.rdma-devices'
-        MOONCAKE_GLOBAL_SEGMENT_SIZE: 1600gb
+        # Each Ionic NIC registers this segment and decode's KV pool; about 1.5 TiB of
+        # the two together fails to register, so the store takes 1400 GiB per node.
+        MOONCAKE_GLOBAL_SEGMENT_SIZE: 1400gb
         # A Mooncake process that sees a GPU probes every buffer through HIP.
         HIP_VISIBLE_DEVICES: '-1'
         CUDA_VISIBLE_DEVICES: '-1'
